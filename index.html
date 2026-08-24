@@ -1,0 +1,846 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Deteksi Objek - Tracking + Rekam Video (5-15 detik)</title>
+<script src="https://js.puter.com/v2/"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;font-family:'Segoe UI',Arial,sans-serif}
+body{background:linear-gradient(135deg,#0f172a,#1e293b);color:#e2e8f0;
+min-height:100vh;padding:16px;display:flex;flex-direction:column;align-items:center}
+h1{font-size:20px;margin:8px 0 2px;color:#38bdf8;text-align:center}
+.sub{font-size:12px;color:#94a3b8;margin-bottom:14px;text-align:center}
+
+.cam-container{
+  position:relative;width:min(480px,95vw);aspect-ratio:9/16;
+  margin:0 auto 16px;border-radius:18px;overflow:hidden;
+  border:3px solid #38bdf8;box-shadow:0 8px 30px rgba(0,0,0,.6);
+  background:#000;
+  contain:layout paint;
+}
+video{
+  width:100%;height:100%;object-fit:cover;display:block;
+  transform:translateZ(0);
+}
+
+#overlayTrack{position:absolute;inset:0;pointer-events:none;z-index:20;overflow:hidden}
+
+.track-label{
+  position:absolute;left:50%;top:50%;
+  color:#fff;font-size:15px;font-weight:700;white-space:nowrap;
+  pointer-events:none;display:flex;align-items:center;gap:6px;
+  text-shadow:0 1px 2px #000,0 0 6px #000,0 0 12px rgba(0,0,0,.9);
+  transform:translate(-50%,-50%);
+  transition:left .9s cubic-bezier(.4,0,.2,1), top .9s cubic-bezier(.4,0,.2,1), opacity .5s;
+  z-index:20;
+}
+.track-label::before{
+  content:'';width:8px;height:8px;background:#fff;border-radius:50%;
+  box-shadow:0 0 8px 3px rgba(255,255,255,.7);flex-shrink:0;
+}
+
+#overlayStatus{
+  position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+  background:rgba(0,0,0,.85);color:#facc15;
+  padding:12px 24px;border-radius:14px;
+  font-size:15px;font-weight:700;text-align:center;z-index:25;
+  border:1px solid rgba(250,204,21,.3);transition:opacity .3s;pointer-events:none;
+}
+#overlayStatus.hidden{opacity:0}
+#overlayStatus.error{color:#f87171;border-color:rgba(248,113,113,.4)}
+#overlayStatus.success{color:#4ade80;border-color:rgba(74,222,128,.4)}
+
+.rec{
+  position:absolute;top:12px;left:12px;
+  background:rgba(239,68,68,.9);color:#fff;
+  font-size:12px;padding:3px 10px;border-radius:12px;
+  display:none;align-items:center;gap:5px;z-index:30;
+}
+.rec::before{content:'';width:9px;height:9px;background:#fff;
+border-radius:50%;animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.2}}
+
+.cam-label{
+  position:absolute;top:12px;right:12px;
+  background:rgba(56,189,248,.85);color:#fff;
+  font-size:11px;padding:3px 10px;border-radius:12px;
+  z-index:30;font-weight:700;
+}
+
+/* ===== PANEL HASIL VIDEO DI DALAM KAMERA (TEKS PUTIH KECIL) ===== */
+.video-result{
+  position:absolute;
+  bottom:0;left:0;right:0;
+  z-index:40;
+  background:rgba(0,0,0,.82);
+  border-top:1px solid rgba(139,92,246,.6);
+  padding:10px 12px;
+  font-size:10px;
+  color:#ffffff;
+  font-weight:500;
+  line-height:1.5;
+  max-height:60%;
+  overflow-y:auto;
+  display:none;
+  pointer-events:auto;
+}
+.video-result.show{display:block;animation:fadeInUp .4s}
+.video-result .vr-title{
+  color:#c4b5fd;font-size:10px;font-weight:800;
+  text-transform:uppercase;letter-spacing:.3px;
+  margin-bottom:5px;display:flex;align-items:center;gap:4px;
+}
+.video-result .vr-scene{
+  color:#fbbf24;font-size:10px;font-weight:700;margin-bottom:3px;
+}
+.video-result .vr-detail{
+  color:#ffffff;font-size:10px;margin-bottom:2px;
+  padding-left:2px;
+}
+.video-result .vr-summary{
+  margin-top:6px;padding-top:5px;border-top:1px solid rgba(30,41,59,.6);
+  color:#4ade80;font-size:10px;font-weight:600;
+}
+@keyframes fadeInUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+.vr-close{
+  position:absolute;top:4px;right:6px;
+  background:rgba(239,68,68,.8);color:#fff;
+  border:none;border-radius:50%;width:18px;height:18px;
+  font-size:11px;line-height:18px;text-align:center;
+  cursor:pointer;z-index:41;
+}
+
+/* ===== KONTROL ===== */
+.controls{
+  background:#1e293b;border:1px solid #334155;border-radius:16px;
+  padding:14px;width:min(480px,95vw);
+  display:flex;flex-direction:column;gap:10px;
+}
+input,button{width:100%;padding:10px 14px;border-radius:10px;
+border:1px solid #475569;background:#0f172a;color:#e2e8f0;font-size:14px}
+button{cursor:pointer;font-weight:700;border:none;transition:.2s}
+.btn-blue{background:#0ea5e9;color:#fff}.btn-blue:hover{background:#0284c7}
+.btn-red{background:#ef4444;color:#fff}.btn-red:hover{background:#dc2626}
+.btn-gray{background:#475569;color:#fff}
+.btn-purple{background:#8b5cf6;color:#fff}.btn-purple:hover{background:#7c3aed}
+button:disabled{opacity:.35;cursor:not-allowed}
+.row{display:flex;gap:10px}.row>*{flex:1}
+
+.rec-hint{font-size:11px;color:#a78bfa;text-align:center;line-height:1.4}
+
+.status{text-align:center;font-size:13px;margin-top:6px;
+color:#38bdf8;min-height:18px}
+.loader{display:inline-block;width:14px;height:14px;
+border:2px solid #38bdf8;border-top-color:transparent;
+border-radius:50%;animation:spin .7s linear infinite;
+vertical-align:middle;margin-right:5px}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+.debug{
+  width:min(480px,95vw);margin-top:10px;
+  background:#0f172a;border:1px solid #334155;border-radius:10px;
+  padding:10px;font-size:11px;color:#64748b;
+  max-height:90px;overflow-y:auto;white-space:pre-wrap;font-family:monospace;
+}
+</style>
+</head>
+<body>
+
+<h1>Camera Pengawas Mendeteksi Objek Siswa </h1>
+<p class="sub">Kamera belakang Khusus Membantu Mendeteksi gerakan Ekpresi Murid </p>
+
+<div class="cam-container">
+  <video id="video" autoplay playsinline muted></video>
+  <div id="overlayTrack"></div>
+  <div id="overlayStatus">📷 Nyalakan kamera dulu</div>
+  <div class="rec" id="recBadge">SCANNING</div>
+  <div class="cam-label" id="camLabel">📷 BELAKANG</div>
+
+  <!-- ===== PANEL HASIL ANALISIS VIDEO DI DALAM KAMERA ===== -->
+  <div class="video-result" id="videoResult">
+    <button class="vr-close" id="btnCloseResult" title="Tutup">✕</button>
+  </div>
+</div>
+
+<div class="controls">
+  <button id="btnCam" class="btn-blue">📷 Nyalakan Kamera Belakang</button>
+
+  <button id="btnSnap" class="btn-gray" disabled>📸 Deteksi Objek </button>
+
+  <button id="btnRec" class="btn-purple" disabled>🎬 Deteksi Analisis Gerakan ekspresi Siswa</button>
+  <div class="rec-hint">otomatis dianalisis AI.<br>AI menjelaskan konsep & seluruh kejadian dalam video.</div>
+
+  <div class="status" id="status">Log sistem siap...</div>
+</div>
+
+<div class="debug" id="debugLog"></div>
+
+<script>
+/* ========== ELEMEN ========== */
+const video        = document.getElementById('video');
+const overlayTrack = document.getElementById('overlayTrack');
+const overlayStatus= document.getElementById('overlayStatus');
+const statusEl     = document.getElementById('status');
+const recBadge     = document.getElementById('recBadge');
+const debugLog     = document.getElementById('debugLog');
+const btnRec       = document.getElementById('btnRec');
+const btnSnap      = document.getElementById('btnSnap');
+const videoResult  = document.getElementById('videoResult');
+const btnCloseResult = document.getElementById('btnCloseResult');
+
+let stream = null;
+let busy   = false;
+
+const labels = new Map();
+
+const captureCanvas = document.createElement('canvas');
+const captureCtx    = captureCanvas.getContext('2d');
+const CAPTURE_W     = 384;
+
+/* ========== LOG DEBUG ========== */
+function log(msg){
+  const t = new Date().toLocaleTimeString('id-ID');
+  debugLog.textContent += `\n[${t}] ${msg}`;
+  debugLog.scrollTop = debugLog.scrollHeight;
+}
+
+/* ========== STATUS OVERLAY ========== */
+function setStatusOverlay(text, type=''){
+  overlayStatus.textContent = text;
+  overlayStatus.className = type;
+}
+
+/* ========== LABEL TRACKING (untuk deteksi FOTO saja) ========== */
+function clamp(v,a,b){ return Math.max(a, Math.min(b, v)); }
+
+function updateLabels(detections){
+  const activeNames = new Set();
+  detections.forEach(det => {
+    const key = det.objek.toLowerCase().trim();
+    activeNames.add(key);
+    let el = labels.get(key);
+    if(!el){
+      el = document.createElement('div');
+      el.className = 'track-label';
+      el.textContent = det.objek;
+      overlayTrack.appendChild(el);
+      labels.set(key, el);
+    }
+    el.style.left = det.x + '%';
+    el.style.top  = det.y + '%';
+    el.style.opacity = '1';
+  });
+  for(const [key, el] of labels){
+    if(!activeNames.has(key)){
+      el.style.opacity = '0';
+      labels.delete(key);
+      setTimeout(()=> el.remove(), 500);
+    }
+  }
+}
+
+function clearLabels(){
+  overlayTrack.innerHTML = '';
+  labels.clear();
+}
+
+/* ========== KAMERA BELAKANG ========== */
+document.getElementById('btnCam').onclick = async function(){
+  if(stream){ stopCamera(); return; }
+  log('Mencoba akses KAMERA BELAKANG...');
+
+  const constraints = [
+    { video:{ facingMode:{exact:'environment'}, width:{ideal:1280}, height:{ideal:720}, frameRate:{ideal:30} }, audio:false },
+    { video:{ facingMode:'environment',          width:{ideal:1280}, height:{ideal:720}, frameRate:{ideal:30} }, audio:false },
+    { video:{ facingMode:{exact:'environment'} }, audio:false },
+    { video:{ facingMode:'environment' },          audio:false }
+  ];
+
+  let ok = false;
+  for(let i=0; i<constraints.length; i++){
+    try{
+      stream = await navigator.mediaDevices.getUserMedia(constraints[i]);
+      ok = true;
+      log('Kamera belakang aktif (constraint #' + (i+1) + ')');
+      break;
+    }catch(e){
+      log('Constraint #' + (i+1) + ' gagal: ' + (e.message || e.name));
+    }
+  }
+
+  if(!ok){
+    setStatusOverlay('❌ Kamera belakang tidak tersedia', 'error');
+    statusEl.textContent = '⚠️ Gagal akses kamera belakang (butuh HTTPS & izin kamera)';
+    log('ERROR: semua constraint kamera belakang gagal');
+    return;
+  }
+
+  video.srcObject = stream;
+  await video.play().catch(()=>{});
+
+  this.textContent = '⏹️ Matikan Kamera';
+  this.classList.replace('btn-blue','btn-red');
+  btnSnap.disabled = false;
+  btnRec.disabled  = false;
+  setStatusOverlay('✅ Kamera belakang aktif', 'success');
+  statusEl.textContent = 'Kamera belakang siap ✅';
+  setTimeout(()=> setStatusOverlay('', 'hidden'), 1800);
+};
+
+function stopCamera(){
+  finishRecording(false);
+  if(stream){ stream.getTracks().forEach(t=>t.stop()); stream=null; }
+  video.srcObject = null;
+  const b = document.getElementById('btnCam');
+  b.textContent = '📷 Nyalakan Kamera Belakang';
+  b.classList.replace('btn-red','btn-blue');
+  btnSnap.disabled = true;
+  btnRec.disabled  = true;
+  setStatusOverlay('📷 Nyalakan kamera dulu');
+  clearLabels();
+  videoResult.classList.remove('show');
+  log('Kamera dimatikan');
+}
+
+/* ========== CAPTURE FRAME ========== */
+function captureFrame(){
+  const vw = video.videoWidth  || 640;
+  const vh = video.videoHeight || 480;
+  const scale = CAPTURE_W / vw;
+  const ch = Math.round(vh * scale);
+  if(captureCanvas.width !== CAPTURE_W || captureCanvas.height !== ch){
+    captureCanvas.width = CAPTURE_W;
+    captureCanvas.height = ch;
+  }
+  captureCtx.drawImage(video, 0, 0, CAPTURE_W, ch);
+  const dataUrl = captureCanvas.toDataURL('image/jpeg', 0.6);
+  log(`Frame: ${CAPTURE_W}x${ch}, ${Math.round(dataUrl.length/1024)}KB`);
+  return dataUrl;
+}
+
+/* ========== PARSE HASIL AI (untuk deteksi foto) ========== */
+function parseDetections(text){
+  text = text.trim().replace(/^(?:json)?/i,'').replace(/```/g,'').trim();
+  const sanitize = (arr)=>{
+    return arr
+      .filter(it => it && (it.objek||it.nama||it.object||it.name||it.label))
+      .map((it,i)=>{
+        const xNum = Number(it.x), yNum = Number(it.y);
+        return {
+          objek: String(it.objek||it.nama||it.object||it.name||it.label||'objek')
+                  .replace(/["']/g,'').substring(0,40),
+          x: !isNaN(xNum) ? clamp(xNum,5,95) : 20+(i%3)*30,
+          y: !isNaN(yNum) ? clamp(yNum,5,95) : 25+Math.floor(i/3)*25
+        };
+      });
+  };
+  try{
+    const arr = JSON.parse(text);
+    if(Array.isArray(arr) && arr.length) return sanitize(arr);
+  }catch(e){}
+  const m = text.match(/$$[\s\S]*$$/);
+  if(m){
+    try{
+      const arr = JSON.parse(m[0]);
+      if(Array.isArray(arr) && arr.length) return sanitize(arr);
+    }catch(e){}
+  }
+  const items = text.split(/[,;\n]+/)
+    .map(s=>s.trim().replace(/^[-•\d."']+\s*/,''))
+    .filter(s=>s && s.length>0 && s.length<40);
+  return items.map((s,i)=>({ objek:s, x:20+(i%3)*30, y:25+Math.floor(i/3)*25 }));
+}
+
+/* ========== ANALISIS GAMBAR TUNGGAL (deteksi foto dengan label tracking) ========== */
+async function analyzeObjects(imageDataUrl){
+  const prompt = `Analisis gambar ini dan deteksi SEMUA objek yang terlihat.
+
+Fokus UTAMA: deteksi SEMUA MANUSIA/orang yang terlihat dalam gambar, berapa pun jumlahnya.
+Untuk setiap orang, tuliskan aktivitas atau ekspresinya, contoh:
+menulis, ngobrol, tidur, muka malas, sedang, badmood, bercanda, keluar ruangan, nyontek, dll.
+Jika lebih dari 1 orang, beri nomor: "orang 1 menulis", "orang 2 ngobrol", dst.
+
+Balas HANYA dengan JSON array valid, tanpa teks lain, tanpa markdown.
+Format: {"objek":"nama singkat","x":angka,"y":angka}
+- x = posisi horizontal pusat objek (0=kiri, 100=kanan)
+- y = posisi vertikal pusat objek (0=atas, 100=bawah)
+- Maksimal 2-3 kata per objek (manusia dengan aktivitas boleh sampai 4 kata)
+
+Contoh:
+[{"objek":"orang 1 menulis","x":30,"y":50},{"objek":"orang 2 ngobrol","x":55,"y":45}]`;
+
+  const models = ['gemini-2.5-flash','gemini-2.0-flash','gpt-4o-mini','claude-sonnet-4'];
+  let lastError = '';
+  for(const model of models){
+    try{
+      log('Coba model: ' + model);
+      const response = await puter.ai.chat([
+        { role:'user', content:[
+          { type:'text', text:prompt },
+          { type:'image_url', image_url:{ url:imageDataUrl } }
+        ]}
+      ], { model });
+
+      let text = '';
+      if(typeof response === 'string') text = response;
+      else if(response?.message?.content)
+        text = typeof response.message.content==='string' ? response.message.content : JSON.stringify(response.message.content);
+      else if(response?.text) text = response.text;
+      else if(Array.isArray(response)) text = response.map(r=>r?.text||r?.message?.content||'').join(' ');
+      else if(response?.choices?.[0]?.message?.content) text = response.choices[0].message.content;
+      else text = String(response);
+
+      const detections = parseDetections(text);
+      log(`Terdeteksi ${detections.length} objek: ${detections.map(d=>d.objek).join(', ')}`);
+      if(detections.length) return detections;
+    }catch(e){
+      lastError = e.message || String(e);
+      log(`Model ${model} gagal: ${lastError}`);
+      if(/login|auth|sign/i.test(lastError)) throw new Error('LOGIN_REQUIRED');
+    }
+  }
+  throw new Error('Semua model gagal: ' + lastError);
+}
+
+/* ========== DETEKSI FOTO (dengan label tracking) ========== */
+async function runDetection(){
+  if(busy || !stream) return;
+  busy = true;
+  recBadge.style.display = 'flex';
+  setStatusOverlay('⏳ Mendeteksi...', '');
+  statusEl.innerHTML = '<span class="loader"></span> Menganalisis...';
+  try{
+    const img = captureFrame();
+    const detections = await analyzeObjects(img);
+    updateLabels(detections); /* label tracking TETAP ada untuk deteksi foto */
+    setStatusOverlay('', 'hidden');
+    statusEl.textContent = `✅ ${detections.length} objek terdeteksi — ${new Date().toLocaleTimeString('id-ID')}`;
+  }catch(e){
+    const msg = e.message || String(e);
+    if(msg === 'LOGIN_REQUIRED'){
+      setStatusOverlay('🔐 Login Puter diperlukan', 'error');
+      statusEl.textContent = '⚠️ Silakan login di popup Puter';
+    } else {
+      setStatusOverlay('❌ Gagal deteksi', 'error');
+      statusEl.textContent = '⚠️ ' + msg;
+      log('ERROR: ' + msg);
+    }
+  }finally{
+    busy = false;
+    recBadge.style.display = 'none';
+  }
+}
+
+btnSnap.onclick = runDetection;
+
+/* ==================================================================
+   ===== REKAM VIDEO 5–15 DETIK (lancar + auto AI, TANPA download) =====
+   ================================================================== */
+
+let mediaRecorder   = null;
+let recordedChunks  = [];
+let isRecording     = false;
+let recStartTime    = 0;
+let recMaxTimer     = null;
+let recElapsedTimer = null;
+let processAfterStop= false;
+
+const MIN_REC_SEC = 5;
+const MAX_REC_SEC = 15;
+const NUM_FRAMES  = 4;
+
+/* --- Mulai rekam --- */
+btnRec.onclick = async function(){
+  if(!stream){ statusEl.textContent = '⚠️ Nyalakan kamera dulu sebelum merekam'; return; }
+
+  if(isRecording){
+    const elapsed = (Date.now()-recStartTime)/1000;
+    if(elapsed < MIN_REC_SEC){
+      statusEl.textContent = `⏳ Minimal ${MIN_REC_SEC} detik, melanjutkan otomatis...`;
+      log(`Stop terlalu cepat (${elapsed.toFixed(1)}s) → lanjut sampai ${MIN_REC_SEC}s`);
+      if(recMaxTimer) clearTimeout(recMaxTimer);
+      recMaxTimer = setTimeout(()=> finishRecording(true), (MIN_REC_SEC-elapsed+0.2)*1000);
+      return;
+    }
+    finishRecording(true);
+    return;
+  }
+
+  /* Sembunyikan hasil sebelumnya */
+  videoResult.classList.remove('show');
+  clearLabels();
+
+  const mimeCandidates = [
+    'video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm','video/mp4'
+  ];
+  let options = { videoBitsPerSecond: 2_500_000 };
+  for(const m of mimeCandidates){
+    if(window.MediaRecorder && MediaRecorder.isTypeSupported(m)){
+      options.mimeType = m; break;
+    }
+  }
+
+  try{ mediaRecorder = new MediaRecorder(stream, options); }
+  catch(e){
+    try{ mediaRecorder = new MediaRecorder(stream); }
+    catch(e2){
+      statusEl.textContent = '❌ Browser tidak mendukung perekaman video';
+      log('ERROR MediaRecorder: ' + (e2.message||e2));
+      return;
+    }
+  }
+
+  recordedChunks = [];
+  mediaRecorder.ondataavailable = e => {
+    if(e.data && e.data.size > 0) recordedChunks.push(e.data);
+  };
+
+  mediaRecorder.onstop = async () => {
+    isRecording = false;
+    resetRecUI();
+    const mime = mediaRecorder.mimeType || options.mimeType || 'video/webm';
+    const blob = new Blob(recordedChunks, { type: mime });
+    recordedChunks = [];
+    const durasi = ((Date.now() - recStartTime)/1000).toFixed(1);
+    log(`Rekaman selesai: ${durasi}s, ${(blob.size/1024).toFixed(0)}KB (${mime})`);
+
+    if(!processAfterStop){ log('Rekaman dibuang (kamera mati)'); return; }
+    if(blob.size < 1000){ statusEl.textContent = '⚠️ Rekaman kosong, coba lagi'; return; }
+
+    /* LANGSUNG dianalisis AI (TANPA download file) */
+    await analyzeVideo(blob, durasi);
+  };
+
+  btnSnap.disabled = true;
+
+  mediaRecorder.start(1000);
+  isRecording = true;
+  recStartTime = Date.now();
+
+  btnRec.textContent = '⏹️ Stop Rekaman';
+  btnRec.classList.replace('btn-purple','btn-red');
+  recBadge.style.display = 'flex';
+  recBadge.textContent = 'REC';
+  setStatusOverlay('🔴 Merekam video...', '');
+  statusEl.textContent = `🔴 Merekam... 0s / ${MAX_REC_SEC}s (min ${MIN_REC_SEC}s)`;
+  log('Mulai merekam video (' + (options.mimeType||'default') + ', 2.5 Mbps)');
+
+  recElapsedTimer = setInterval(()=>{
+    const el = ((Date.now()-recStartTime)/1000).toFixed(0);
+    statusEl.textContent = `🔴 Merekam... ${el}s / ${MAX_REC_SEC}s`;
+  }, 500);
+
+  recMaxTimer = setTimeout(()=>{
+    if(isRecording){ log('Auto-stop: 15 detik tercapai'); finishRecording(true); }
+  }, MAX_REC_SEC * 1000);
+};
+
+function resetRecUI(){
+  if(recMaxTimer){ clearTimeout(recMaxTimer); recMaxTimer=null; }
+  if(recElapsedTimer){ clearInterval(recElapsedTimer); recElapsedTimer=null; }
+  btnRec.textContent = '🎬 Rekam Video';
+  btnRec.classList.remove('btn-red');
+  btnRec.classList.add('btn-purple');
+  recBadge.style.display = 'none';
+  recBadge.textContent = 'SCANNING';
+}
+
+function finishRecording(process){
+  if(!mediaRecorder || mediaRecorder.state === 'inactive'){
+    resetRecUI();
+    return;
+  }
+  processAfterStop = process;
+  try{ mediaRecorder.stop(); }
+  catch(e){
+    isRecording = false;
+    resetRecUI();
+    log('Gagal menghentikan recorder: ' + (e.message||e));
+  }
+}
+
+/* ===== PERBAIKAN ERROR "currentTime non-finite" ===== */
+async function getVideoDuration(vid){
+  if(isFinite(vid.duration) && vid.duration > 0) return vid.duration;
+  return new Promise(resolve => {
+    let done = false;
+    const finish = () => {
+      if(done) return;
+      done = true;
+      vid.removeEventListener('durationchange', onDur);
+      resolve(isFinite(vid.duration) && vid.duration > 0 ? vid.duration : 5);
+    };
+    const onDur = () => {
+      if(isFinite(vid.duration) && vid.duration > 0) finish();
+    };
+    vid.addEventListener('durationchange', onDur);
+    try{ vid.currentTime = 1e101; }catch(e){ finish(); }
+    setTimeout(finish, 3000);
+  });
+}
+
+function seekVideo(vid, t){
+  return new Promise(res => {
+    if(!isFinite(t) || t < 0) t = 0;
+    let settled = false;
+    const onSeeked = () => {
+      if(settled) return;
+      settled = true;
+      vid.removeEventListener('seeked', onSeeked);
+      setTimeout(res, 120);
+    };
+    vid.addEventListener('seeked', onSeeked);
+    try{ vid.currentTime = t; }
+    catch(e){ settled = true; vid.removeEventListener('seeked', onSeeked); setTimeout(res, 150); }
+    setTimeout(()=>{ if(!settled){ settled=true; vid.removeEventListener('seeked',onSeeked); res(); } }, 3000);
+  });
+}
+
+async function extractFrames(blob, numFrames){
+  const url = URL.createObjectURL(blob);
+  const vid = document.createElement('video');
+  vid.src = url;
+  vid.muted = true;
+  vid.playsInline = true;
+  vid.preload = 'auto';
+
+  await new Promise((res, rej) => {
+    vid.onloadedmetadata = res;
+    vid.onerror = () => rej(new Error('Gagal memuat video rekaman'));
+    setTimeout(()=> rej(new Error('Timeout memuat video')), 15000);
+  });
+
+  const duration = await getVideoDuration(vid);
+  log('Durasi video rekaman: ' + duration.toFixed(2) + 's');
+
+  const frames = [];
+  const cv  = document.createElement('canvas');
+  const ctx = cv.getContext('2d');
+  const W   = CAPTURE_W;
+
+  for(let i = 0; i < numFrames; i++){
+    let t = duration * ((i + 0.5) / numFrames);
+    t = Math.min(Math.max(t, 0), Math.max(0, duration - 0.05));
+    if(!isFinite(t)) t = 0;
+    await seekVideo(vid, t);
+    const scale = W / (vid.videoWidth || 640);
+    cv.width = W;
+    cv.height = Math.round((vid.videoHeight || 480) * scale);
+    ctx.drawImage(vid, 0, 0, cv.width, cv.height);
+    frames.push(cv.toDataURL('image/jpeg', 0.6));
+  }
+
+  URL.revokeObjectURL(url);
+  log(`Ekstrak ${frames.length} frame dari video`);
+  return frames;
+}
+
+/* ============================================================
+   ===== ANALISIS VIDEO: PROMPT DESKRIPTIF
+   ============================================================ */
+async function analyzeVideoWithAI(frames){
+  const content = [
+    { type:'text', text: `Analisis video rekaman
+
+Video ini sudah diekstrak menjadi ${frames.length} frame berurutan dari awal sampai akhir rekaman.
+Tugasmu: JELASKAN secara LENGKAP dan DETAIL apa yang terjadi dalam video ini.
+
+Balas dalam format JSON ini (tanpa markdown, tanpa teks lain):
+{
+  "konsep": "judul singkat konsep video",
+  "deskripsi": "penjelasan lengkap 2-3 kalimat tentang apa yang terjadi",
+  "objek": [
+    {"nama": "nama objek/orang", "aktivitas": "apa yang dilakukan", "posisi": "di mana"}
+  ],
+  "kesimpulan": "kesimpulan singkat tentang maksud video ini"
+}
+
+ATURAN:
+- Deteksi SEMUA manusia/orang, berapa pun jumlahnya
+- Untuk setiap orang jelaskan aktivitasnya
+- Jelaskan juga objek lain
+- Jika lebih dari 1 orang beri nomor
+- Jelaskan konteks/setting
+- "deskripsi" harus natural seperti bercerita
+- "kesimpulan" menjelaskan MAKSUD video
+
+CONTOH:
+{
+  "konsep": "Siswa belajar di ruang kelas",
+  "deskripsi": "Video menunjukkan suasana ruang kelas dengan beberapa siswa yang sedang belajar. Ada siswa yang menulis di buku, ada yang ngobrol dengan teman sebangku, dan ada satu siswa yang terlihat mengantuk dan tidur di meja. Semua siswa memakai seragam sekolah.",
+  "objek": [
+    {"nama": "orang 1", "aktivitas": "menulis di buku catatan", "posisi": "duduk di bangku depan"},
+    {"nama": "orang 2", "aktivitas": "ngobrol dengan teman", "posisi": "duduk di tengah"},
+    {"nama": "orang 3", "aktivitas": "tidur di meja", "posisi": "duduk di belakang"},
+    {"nama": "papan tulis", "aktivitas": "berisi tulisan pelajaran", "posisi": "di depan kelas"},
+    {"nama": "buku pelajaran", "aktivitas": "terbuka di meja", "posisi": "di atas meja"}
+  ],
+  "kesimpulan": "Video ini merekam suasana belajar di kelas, menunjukkan berbagai aktivitas siswa mulai dari yang rajin menulis, ngobrol, sampai yang mengantuk tidur."
+}` }
+  ];
+  frames.forEach(f => content.push({ type:'image_url', image_url:{ url: f } }));
+
+  const models = ['gemini-2.5-flash','gemini-2.0-flash','gpt-4o-mini','claude-sonnet-4'];
+  let lastError = '';
+  for(const model of models){
+    try{
+      log('Analisis video dengan model: ' + model);
+      const response = await puter.ai.chat([{ role:'user', content }], { model });
+
+      let text = '';
+      if(typeof response === 'string') text = response;
+      else if(response?.message?.content)
+        text = typeof response.message.content==='string' ? response.message.content : JSON.stringify(response.message.content);
+      else if(response?.text) text = response.text;
+      else if(Array.isArray(response)) text = response.map(r=>r?.text||r?.message?.content||'').join(' ');
+      else if(response?.choices?.[0]?.message?.content) text = response.choices[0].message.content;
+      else text = String(response);
+
+      log('Respon AI (video): ' + text.substring(0, 200) + '...');
+      return parseVideoAnalysis(text);
+    }catch(e){
+      lastError = e.message || String(e);
+      log(`Model ${model} gagal (video): ${lastError}`);
+      if(/login|auth|sign/i.test(lastError)) throw new Error('LOGIN_REQUIRED');
+    }
+  }
+  throw new Error('Semua model gagal analisis video: ' + lastError);
+}
+
+/* ============================================================
+   ===== PARSE HASIL ANALISIS VIDEO
+   ============================================================ */
+function parseVideoAnalysis(text){
+  text = text.trim().replace(/```(?:json)?/gi,'').replace(/```/g,'').trim();
+
+  try{
+    const obj = JSON.parse(text);
+    if(obj && (obj.konsep || obj.deskripsi || obj.objek)){
+      return {
+        konsep: obj.konsep || 'Video rekaman',
+        deskripsi: obj.deskripsi || '',
+        objek: Array.isArray(obj.objek) ? obj.objek : [],
+        kesimpulan: obj.kesimpulan || ''
+      };
+    }
+  }catch(e){}
+
+  const m = text.match(/\{[\s\S]*\}/);
+  if(m){
+    try{
+      const obj = JSON.parse(m[0]);
+      if(obj && (obj.konsep || obj.deskripsi || obj.objek)){
+        return {
+          konsep: obj.konsep || 'Video rekaman',
+          deskripsi: obj.deskripsi || '',
+          objek: Array.isArray(obj.objek) ? obj.objek : [],
+          kesimpulan: obj.kesimpulan || ''
+        };
+      }
+    }catch(e){}
+  }
+
+  return {
+    konsep: 'Hasil Analisis Video',
+    deskripsi: text.substring(0, 500),
+    objek: [],
+    kesimpulan: ''
+  };
+}
+
+/* ============================================================
+   ===== TAMPILKAN HASIL VIDEO DI DALAM KAMERA
+   (TANPA label tracking mengambang — hanya panel teks)
+   ============================================================ */
+function displayVideoResult(analysis, durasi){
+  let html = '<button class="vr-close" title="Tutup">✕</button>';
+
+  html += `<div class="vr-title">🎬 Hasil Analisis Video (${durasi}s)</div>`;
+
+  html += `<div class="vr-scene">📌 Konsep: ${analysis.konsep}</div>`;
+
+  if(analysis.deskripsi){
+    html += `<div class="vr-detail">${analysis.deskripsi}</div>`;
+  }
+
+  if(analysis.objek && analysis.objek.length > 0){
+    html += `<div class="vr-scene" style="margin-top:4px;">🔍 Objek Terdeteksi:</div>`;
+    analysis.objek.forEach((obj, i) => {
+      const nama = obj.nama || obj.name || `objek ${i+1}`;
+      const aktivitas = obj.aktivitas || obj.activity || '';
+      const posisi = obj.posisi || obj.position || '';
+      html += `<div class="vr-detail">• ${nama} — ${aktivitas}${posisi ? ' (' + posisi + ')' : ''}</div>`;
+    });
+  }
+
+  if(analysis.kesimpulan){
+    html += `<div class="vr-summary">💡 Kesimpulan: ${analysis.kesimpulan}</div>`;
+  }
+
+  videoResult.innerHTML = html;
+  videoResult.classList.add('show');
+
+  /* Tombol tutup */
+  videoResult.querySelector('.vr-close').onclick = ()=>{
+    videoResult.classList.remove('show');
+  };
+
+  /* TIDAK ada updateLabels di sini — label tracking hanya untuk deteksi foto */
+}
+
+/* Tombol tutup awal */
+btnCloseResult.onclick = ()=>{ videoResult.classList.remove('show'); };
+
+/* --- ALUR LENGKAP: rekaman → frame → AI → hasil panel --- */
+async function analyzeVideo(blob, durasi){
+  btnRec.disabled = true;
+  setStatusOverlay('🤖 Menganalisis rekaman...', '');
+  statusEl.innerHTML = '<span class="loader"></span> AI sedang menganalisis video rekaman...';
+
+  try{
+    const frames = await extractFrames(blob, NUM_FRAMES);
+    const analysis = await analyzeVideoWithAI(frames);
+
+    displayVideoResult(analysis, durasi);
+
+    setStatusOverlay('✅ Video selesai dianalisis', 'success');
+    const objCount = analysis.objek ? analysis.objek.length : 0;
+    statusEl.textContent = `✅ Analisis selesai: ${objCount} objek — ${new Date().toLocaleTimeString('id-ID')}`;
+    log(`Analisis video selesai: konsep="${analysis.konsep}", ${objCount} objek`);
+    setTimeout(()=> setStatusOverlay('', 'hidden'), 1800);
+
+  }catch(e){
+    const msg = e.message || String(e);
+    if(msg === 'LOGIN_REQUIRED'){
+      setStatusOverlay('🔐 Login Puter diperlukan', 'error');
+      statusEl.textContent = '⚠️ Silakan login di popup Puter';
+    } else {
+      setStatusOverlay('❌ Gagal analisis video', 'error');
+      statusEl.textContent = '⚠️ ' + msg;
+      log('ERROR analisis video: ' + msg);
+    }
+  }finally{
+    btnRec.disabled = !stream;
+    btnSnap.disabled = !stream;
+  }
+}
+
+/* ========== CEK PUTER READY ========== */
+window.addEventListener('load', ()=>{
+  setTimeout(()=>{
+    if(typeof puter !== 'undefined' && puter.ai){
+      log('Puter.js dimuat ✅');
+      setStatusOverlay('📷 Nyalakan kamera untuk mulai', '');
+      statusEl.textContent = 'Puter.js siap ✅';
+    } else {
+      log('⚠️ Puter.js GAGAL dimuat!');
+      setStatusOverlay('⚠️ Puter.js gagal load', 'error');
+      statusEl.textContent = '⚠️ Puter.js gagal dimuat';
+    }
+  }, 2000);
+});
+</script>
+</body>
+</html>
