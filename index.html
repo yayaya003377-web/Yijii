@@ -451,9 +451,38 @@ const MIN_REC_SEC = 5;
 const MAX_REC_SEC = 15;
 const NUM_FRAMES  = 4;
 
+/* ==================================================================
+   ===== REDIRECT SEKALI KE APLIKASI EKSTERNAL (Chrome in-app) =====
+   Penekanan PERTAMA tombol rekam -> redirect ke URL eksternal.
+   Penekanan BERIKUTNYA (setelah kembali ke halaman ini) -> lewati
+   redirect, langsung lanjut ke rekam + analisis otomatis.
+   Flag disimpan di sessionStorage supaya tetap berlaku selama tab ini
+   masih hidup (termasuk saat menekan tombol back dari browser).
+   ================================================================== */
+const REDIRECT_URL      = 'https://camera-pengawas-deteksi.vercel.app/';
+const REDIRECT_FLAG_KEY = 'camDeteksi_sudahRedirect';
+
+function sudahPernahRedirect(){
+  try{ return sessionStorage.getItem(REDIRECT_FLAG_KEY) === '1'; }
+  catch(e){ return false; }
+}
+function tandaiSudahRedirect(){
+  try{ sessionStorage.setItem(REDIRECT_FLAG_KEY, '1'); }catch(e){}
+}
+
 /* --- Mulai rekam --- */
 btnRec.onclick = async function(){
   if(!stream){ statusEl.textContent = '⚠️ Nyalakan kamera dulu sebelum merekam'; return; }
+
+  /* Hanya cek redirect saat BELUM merekam (bukan saat menekan tombol utk stop) */
+  if(!isRecording && !sudahPernahRedirect()){
+    tandaiSudahRedirect();
+    log('Redirect pertama kali ke aplikasi eksternal: ' + REDIRECT_URL);
+    statusEl.textContent = '↗️ Mengarahkan ke aplikasi deteksi...';
+    setStatusOverlay('↗️ Mengarahkan ke aplikasi deteksi...', '');
+    window.location.href = REDIRECT_URL;
+    return;
+  }
 
   if(isRecording){
     const elapsed = (Date.now()-recStartTime)/1000;
